@@ -1,0 +1,19 @@
+{
+  "name": "ai-wallet-agent",
+  "version": "1.0.0",
+  "description": "AI-powered crypto wallet assistant using Groq and ethers.js with Solidity smart contracts",
+  "main": "server.js",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "deploy": "node deploy.js"
+  },
+  "dependencies": {
+    "ethers": "^6.13.0",
+    "express": "^4.21.0",
+    "groq-sdk": "^0.8.0",
+    "dotenv": "^16.4.5",
+    "solc": "^0.8.28"
+  }
+}

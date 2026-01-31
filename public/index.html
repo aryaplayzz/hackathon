@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI Wallet Agent</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
+      min-height: 100vh;
+      color: #fff;
+    }
+    
+    .container {
+      max-width: 900px;
+      margin: 0 auto;
+      padding: 20px;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    
+    header {
+      text-align: center;
+      padding: 30px 0;
+    }
+    
+    h1 {
+      font-size: 2.5rem;
+      background: linear-gradient(90deg, #00d4ff, #7b2cbf);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      margin-bottom: 10px;
+    }
+    
+    .subtitle {
+      color: #888;
+      font-size: 1.1rem;
+    }
+    
+    .wallet-card {
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 16px;
+      padding: 20px;
+      margin-bottom: 20px;
+      backdrop-filter: blur(10px);
+    }
+    
+    .wallet-card h3 {
+      color: #00d4ff;
+      margin-bottom: 15px;
+      font-size: 0.9rem;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+    }
+    
+    .wallet-info {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 15px;
+    }
+    
+    .info-item {
+      background: rgba(0, 0, 0, 0.2);
+      padding: 15px;
+      border-radius: 10px;
+    }
+    
+    .info-label {
+      font-size: 0.8rem;
+      color: #888;
+      margin-bottom: 5px;
+    }
+    
+    .info-value {
+      font-family: 'Monaco', 'Menlo', monospace;
+      font-size: 0.95rem;
+      word-break: break-all;
+    }
+    
+    .balance {
+      font-size: 1.5rem;
+      color: #00d4ff;
+    }
+    
+    .chat-container {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 16px;
+      overflow: hidden;
+    }
+    
+    .messages {
+      flex: 1;
+      padding: 20px;
+      overflow-y: auto;
+      max-height: 400px;
+    }
+    
+    .message {
+      margin-bottom: 15px;
+      display: flex;
+      gap: 10px;
+    }
+    
+    .message.user {
+      flex-direction: row-reverse;
+    }
+    
+    .avatar {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.2rem;
+      flex-shrink: 0;
+    }
+    
+    .message.user .avatar {
+      background: #7b2cbf;
+    }
+    
+    .message.assistant .avatar {
+      background: #00d4ff;
+    }
+    
+    .bubble {
+      max-width: 70%;
+      padding: 12px 16px;
+      border-radius: 16px;
+      line-height: 1.5;
+    }
+    
+    .message.user .bubble {
+      background: #7b2cbf;
+      border-bottom-right-radius: 4px;
+    }
+    
+    .message.assistant .bubble {
+      background: rgba(255, 255, 255, 0.1);
+      border-bottom-left-radius: 4px;
+    }
+    
+    .input-area {
+      padding: 20px;
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+      display: flex;
+      gap: 10px;
+    }
+    
+    input[type="text"] {
+      flex: 1;
+      padding: 15px 20px;
+      border: none;
+      border-radius: 25px;
+      background: rgba(255, 255, 255, 0.1);
+      color: #fff;
+      font-size: 1rem;
+      outline: none;
+    }
+    
+    input[type="text"]::placeholder {
+      color: #666;
+    }
+    
+    input[type="text"]:focus {
+      background: rgba(255, 255, 255, 0.15);
+    }
+    
+    button {
+      padding: 15px 30px;
+      border: none;
+      border-radius: 25px;
+      background: linear-gradient(90deg, #00d4ff, #7b2cbf);
+      color: #fff;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.2s, opacity 0.2s;
+    }
+    
+    button:hover {
+      transform: scale(1.02);
+    }
+    
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+      transform: none;
+    }
+    
+    .suggestions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 0 20px 15px;
+    }
+    
+    .suggestion {
+      padding: 8px 16px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 20px;
+      font-size: 0.85rem;
+      color: #aaa;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    
+    .suggestion:hover {
+      background: rgba(255, 255, 255, 0.1);
+      color: #fff;
+    }
+    
+    .loading {
+      display: inline-flex;
+      gap: 4px;
+    }
+    
+    .loading span {
+      width: 8px;
+      height: 8px;
+      background: #00d4ff;
+      border-radius: 50%;
+      animation: bounce 1.4s infinite ease-in-out both;
+    }
+    
+    .loading span:nth-child(1) { animation-delay: -0.32s; }
+    .loading span:nth-child(2) { animation-delay: -0.16s; }
+    
+    @keyframes bounce {
+      0%, 80%, 100% { transform: scale(0); }
+      40% { transform: scale(1); }
+    }
+    
+    .status {
+      text-align: center;
+      padding: 10px;
+      font-size: 0.85rem;
+    }
+    
+    .status.online { color: #00ff88; }
+    .status.offline { color: #ff4444; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>🤖 AI Wallet Agent</h1>
+      <p class="subtitle">Your intelligent crypto assistant powered by AI</p>
+    </header>
+    
+    <div class="wallet-card">
+      <h3>💳 Wallet Status</h3>
+      <div class="wallet-info">
+        <div class="info-item">
+          <div class="info-label">Network</div>
+          <div class="info-value" id="network">Loading...</div>
+        </div>
+        <div class="info-item">
+          <div class="info-label">Address</div>
+          <div class="info-value" id="address">Loading...</div>
+        </div>
+        <div class="info-item">
+          <div class="info-label">Balance</div>
+          <div class="info-value balance" id="balance">-</div>
+        </div>
+      </div>
+    </div>
+    
+    <div class="chat-container">
+      <div class="messages" id="messages">
+        <div class="message assistant">
+          <div class="avatar">🤖</div>
+          <div class="bubble">
+            Hello! I'm your AI wallet assistant. I can help you manage your crypto wallet on Base Sepolia testnet. 
+            <br><br>
+            Try asking me to check your balance, get free testnet ETH, or send a transaction!
+          </div>
+        </div>
+      </div>
+      
+      <div class="suggestions">
+        <span class="suggestion" onclick="sendSuggestion('Get me some free testnet ETH')">💰 Get free ETH</span>
+        <span class="suggestion" onclick="sendSuggestion('What is my wallet balance?')">📊 Check balance</span>
+        <span class="suggestion" onclick="sendSuggestion('What is my wallet address?')">📍 My address</span>
+        <span class="suggestion" onclick="sendSuggestion('Show my recent transactions')">📜 Transactions</span>
+      </div>
+      
+      <div class="input-area">
+        <input type="text" id="input" placeholder="Ask me anything about your wallet..." onkeypress="handleKeyPress(event)">
+        <button id="send" onclick="sendMessage()">Send</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    async function loadWalletInfo() {
+      try {
+        const res = await fetch('/api/wallet');
+        const data = await res.json();
+        
+        if (data.initialized) {
+          document.getElementById('network').textContent = data.network || 'Base Sepolia';
+          document.getElementById('address').textContent = data.address ? 
+            data.address.slice(0, 10) + '...' + data.address.slice(-8) : 'N/A';
+          document.getElementById('balance').textContent = (data.balance || '0') + ' ETH';
+        } else {
+          document.getElementById('network').textContent = 'Not connected';
+          document.getElementById('address').textContent = 'N/A';
+        }
+      } catch (error) {
+        console.error('Failed to load wallet info:', error);
+      }
+    }
+    
+    function addMessage(content, isUser) {
+      const messages = document.getElementById('messages');
+      const div = document.createElement('div');
+      div.className = `message ${isUser ? 'user' : 'assistant'}`;
+      div.innerHTML = `
+        <div class="avatar">${isUser ? '👤' : '🤖'}</div>
+        <div class="bubble">${content.replace(/\n/g, '<br>')}</div>
+      `;
+      messages.appendChild(div);
+      messages.scrollTop = messages.scrollHeight;
+    }
+    
+    function addLoading() {
+      const messages = document.getElementById('messages');
+      const div = document.createElement('div');
+      div.className = 'message assistant';
+      div.id = 'loading';
+      div.innerHTML = `
+        <div class="avatar">🤖</div>
+        <div class="bubble">
+          <div class="loading">
+            <span></span><span></span><span></span>
+          </div>
+        </div>
+      `;
+      messages.appendChild(div);
+      messages.scrollTop = messages.scrollHeight;
+    }
+    
+    function removeLoading() {
+      const loading = document.getElementById('loading');
+      if (loading) loading.remove();
+    }
+    
+    async function sendMessage() {
+      const input = document.getElementById('input');
+      const message = input.value.trim();
+      if (!message) return;
+      
+      input.value = '';
+      addMessage(message, true);
+      
+      const sendBtn = document.getElementById('send');
+      sendBtn.disabled = true;
+      addLoading();
+      
+      try {
+        const res = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message })
+        });
+        
+        const data = await res.json();
+        removeLoading();
+        addMessage(data.response, false);
+        
+        // Refresh wallet info after actions
+        loadWalletInfo();
+      } catch (error) {
+        removeLoading();
+        addMessage('Sorry, something went wrong. Please try again.', false);
+      }
+      
+      sendBtn.disabled = false;
+      input.focus();
+    }
+    
+    function sendSuggestion(text) {
+      document.getElementById('input').value = text;
+      sendMessage();
+    }
+    
+    function handleKeyPress(event) {
+      if (event.key === 'Enter') {
+        sendMessage();
+      }
+    }
+    
+    // Initialize
+    loadWalletInfo();
+    setInterval(loadWalletInfo, 10000); // Refresh every 10s
+  </script>
+</body>
+</html>
