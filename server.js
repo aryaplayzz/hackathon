@@ -221,10 +221,10 @@ async function executeTool(name, args) {
         const [balance, totalTips, tipCount] = await tipJarContract.getStats();
         
         return `TipJar Contract Statistics:\n\n` +
-          `📍 Contract Address: ${tipJarAddress}\n` +
-          `💰 Current Balance: ${ethers.formatEther(balance)} ETH\n` +
-          `📊 Total Tips Received: ${ethers.formatEther(totalTips)} ETH\n` +
-          `🔢 Number of Tips: ${tipCount.toString()}\n\n` +
+          `Contract Address: ${tipJarAddress}\n` +
+          `Current Balance: ${ethers.formatEther(balance)} ETH\n` +
+          `Total Tips Received: ${ethers.formatEther(totalTips)} ETH\n` +
+          `Number of Tips: ${tipCount.toString()}\n\n` +
           `View contract: https://sepolia.basescan.org/address/${tipJarAddress}`;
       }
       
@@ -360,13 +360,13 @@ const PORT = 3000;
 initWallet().then((success) => {
   if (success) {
     app.listen(PORT, () => {
-      console.log(`\n🚀 AI Wallet Agent running at http://localhost:${PORT}`);
-      console.log(`📍 Wallet: ${walletAddress}`);
-      console.log(`🔗 Network: Base Sepolia (Testnet)`);
+      console.log(`\nAI Wallet Agent running at http://localhost:${PORT}`);
+      console.log(`Wallet: ${walletAddress}`);
+      console.log(`Network: Base Sepolia (Testnet)`);
       if (tipJarContract) {
-        console.log(`📜 TipJar Contract: ${tipJarAddress}`);
+        console.log(`TipJar Contract: ${tipJarAddress}`);
       }
-      console.log(`\n💡 Get free testnet ETH at: https://portal.cdp.coinbase.com/products/faucet\n`);
+      console.log(`\nGet free testnet ETH at: https://portal.cdp.coinbase.com/products/faucet\n`);
     });
   } else {
     console.error('Failed to initialize wallet.');
