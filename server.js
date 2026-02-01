@@ -2,11 +2,43 @@ import express from 'express';
 import { Groq } from 'groq-sdk';
 import { ethers } from 'ethers';
 import { readFileSync, writeFileSync, existsSync } from 'fs';
+import { createClient } from '@supabase/supabase-js';
+import cookieParser from 'cookie-parser';
 import 'dotenv/config';
 
 const app = express();
 app.use(express.json());
+app.use(cookieParser());
 app.use(express.static('public'));
+
+// Initialize Supabase
+const supabaseUrl = process.env.SUPABASE_URL;
+const supabaseAnonKey = process.env.SUPABASE_ANON_KEY;
+const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY; // Optional, for admin operations
+
+if (!supabaseUrl || !supabaseAnonKey) {
+  console.warn('Warning: Supabase credentials not found. Authentication features will be disabled.');
+}
+
+// Create regular client for user operations
+const supabase = supabaseUrl && supabaseAnonKey 
+  ? createClient(supabaseUrl, supabaseAnonKey, {
+      auth: {
+        persistSession: false, // We'll handle sessions manually
+        autoRefreshToken: false
+      }
+    })
+  : null;
+
+// Create admin client if service role key is available (for bypassing email confirmations)
+const supabaseAdmin = supabaseUrl && supabaseServiceKey
+  ? createClient(supabaseUrl, supabaseServiceKey, {
+      auth: {
+        autoRefreshToken: false,
+        persistSession: false
+      }
+    })
+  : null;
 
 // Initialize Groq
 const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
@@ -15,34 +47,38 @@ const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
 const RPC_URL = 'https://sepolia.base.org';
 const provider = new ethers.JsonRpcProvider(RPC_URL);
 
-// Wallet management
-let wallet = null;
-let walletAddress = null;
+// Wallet management - per user
+const userWallets = new Map(); // userId -> { wallet, walletAddress, tipJarContract, tipJarAddress }
 
-// Smart contract
-let tipJarContract = null;
-let tipJarAddress = null;
-
-async function initWallet() {
-  const walletPath = './wallet_data.json';
+// Initialize wallet for a user
+async function initWalletForUser(userId) {
+  if (userWallets.has(userId)) {
+    return userWallets.get(userId);
+  }
+  
+  const walletPath = `./wallet_data_${userId}.json`;
   
   try {
+    let wallet, walletAddress;
+    
     if (existsSync(walletPath)) {
-      console.log('Loading existing wallet...');
+      console.log(`Loading existing wallet for user ${userId}...`);
       const walletData = JSON.parse(readFileSync(walletPath, 'utf8'));
       wallet = new ethers.Wallet(walletData.privateKey, provider);
+      walletAddress = wallet.address;
     } else {
-      console.log('Creating new wallet...');
+      console.log(`Creating new wallet for user ${userId}...`);
       wallet = ethers.Wallet.createRandom().connect(provider);
+      walletAddress = wallet.address;
       writeFileSync(walletPath, JSON.stringify({ 
         privateKey: wallet.privateKey,
         address: wallet.address 
       }, null, 2));
-      console.log('New wallet created and saved');
+      console.log(`New wallet created for user ${userId}`);
     }
     
-    walletAddress = wallet.address;
-    console.log(`Wallet address: ${walletAddress}`);
+    let tipJarContract = null;
+    let tipJarAddress = null;
     
     // Load smart contract if deployed
     const deployedPath = './contracts/deployed.json';
@@ -54,22 +90,71 @@ async function initWallet() {
       
       tipJarAddress = deployed.address;
       tipJarContract = new ethers.Contract(tipJarAddress, abi, wallet);
-      console.log(`TipJar contract loaded: ${tipJarAddress}`);
-    } else {
-      console.log('TipJar contract not deployed yet. Run: npm run deploy');
+      console.log(`TipJar contract loaded for user ${userId}: ${tipJarAddress}`);
     }
     
-    return true;
+    const walletData = { wallet, walletAddress, tipJarContract, tipJarAddress };
+    userWallets.set(userId, walletData);
+    
+    return walletData;
   } catch (error) {
-    console.error('Wallet initialization error:', error.message);
-    return false;
+    console.error(`Wallet initialization error for user ${userId}:`, error.message);
+    return null;
   }
 }
 
+// Get wallet for user (helper function)
+function getUserWallet(userId) {
+  return userWallets.get(userId);
+}
+
 // Get balance
-async function getBalance() {
+async function getBalance(walletAddress) {
   const balance = await provider.getBalance(walletAddress);
   return ethers.formatEther(balance);
+}
+
+// Authentication middleware
+async function authenticateUser(req, res, next) {
+  if (!supabase) {
+    // If Supabase not configured, use a default user ID for backward compatibility
+    const defaultUserId = 'default_user';
+    req.userId = defaultUserId;
+    
+    // Initialize wallet for default user if not already done
+    if (!userWallets.has(defaultUserId)) {
+      await initWalletForUser(defaultUserId);
+    }
+    
+    return next();
+  }
+  
+  const token = req.cookies?.supabase_auth_token || req.headers.authorization?.replace('Bearer ', '');
+  
+  if (!token) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  
+  try {
+    const { data: { user }, error } = await supabase.auth.getUser(token);
+    
+    if (error || !user) {
+      return res.status(401).json({ error: 'Invalid token' });
+    }
+    
+    req.user = user;
+    req.userId = user.id;
+    
+    // Initialize wallet for user if not already done
+    if (!userWallets.has(user.id)) {
+      await initWalletForUser(user.id);
+    }
+    
+    next();
+  } catch (error) {
+    console.error('Auth error:', error);
+    return res.status(401).json({ error: 'Authentication failed' });
+  }
 }
 
 // Available tools for the AI
@@ -155,13 +240,14 @@ const tools = [
 ];
 
 // Execute tool calls
-async function executeTool(name, args) {
+async function executeTool(name, args, walletData) {
+  const { wallet, walletAddress, tipJarContract, tipJarAddress } = walletData;
   console.log(`Executing tool: ${name}`, args);
   
   try {
     switch (name) {
       case 'get_balance': {
-        const balance = await getBalance();
+        const balance = await getBalance(walletAddress);
         return `Current balance: ${balance} ETH on Base Sepolia testnet`;
       }
       
@@ -247,15 +333,252 @@ async function executeTool(name, args) {
   }
 }
 
-// Chat endpoint
-app.post('/api/chat', async (req, res) => {
-  const { message } = req.body;
+// Helper function to get user data from database
+async function getUserData(userId) {
+  if (!supabase) return null;
   
-  if (!wallet) {
+  try {
+    const { data, error } = await supabase
+      .from('users')
+      .select('*')
+      .eq('id', userId)
+      .maybeSingle();
+    
+    // If error is not "not found", it's a real error
+    if (error && error.code !== 'PGRST116') {
+      console.error('Error fetching user data:', error);
+      return null;
+    }
+    
+    return data;
+  } catch (error) {
+    console.error('Error in getUserData:', error);
+    return null;
+  }
+}
+
+// Authentication endpoints
+app.post('/api/auth/signup', async (req, res) => {
+  if (!supabase) {
+    return res.status(503).json({ error: 'Supabase not configured' });
+  }
+  
+  const { email, password, username } = req.body;
+  
+  if (!email || !password) {
+    return res.status(400).json({ error: 'Email and password required' });
+  }
+  
+  if (!username) {
+    return res.status(400).json({ error: 'Username is required' });
+  }
+  
+  // Validate username format
+  if (username.length < 3 || username.length > 50) {
+    return res.status(400).json({ error: 'Username must be between 3 and 50 characters' });
+  }
+  
+  if (!/^[a-zA-Z0-9_]+$/.test(username)) {
+    return res.status(400).json({ error: 'Username can only contain letters, numbers, and underscores' });
+  }
+  
+  try {
+    // Check if username already exists
+    const { data: existingUser, error: checkError } = await supabase
+      .from('users')
+      .select('username')
+      .eq('username', username)
+      .maybeSingle();
+    
+    // If error is not "not found", it's a real error
+    if (checkError && checkError.code !== 'PGRST116') {
+      console.error('Error checking username:', checkError);
+      return res.status(500).json({ error: 'Failed to check username availability' });
+    }
+    
+    if (existingUser) {
+      return res.status(400).json({ error: 'Username already taken' });
+    }
+    
+    // Create auth user - use admin API if available to bypass email confirmations
+    let data, error;
+    
+    if (supabaseAdmin) {
+      // Use admin API to create user without email confirmation (bypasses rate limits)
+      const result = await supabaseAdmin.auth.admin.createUser({
+        email,
+        password,
+        email_confirm: true, // Auto-confirm email
+      });
+      data = { user: result.data?.user, session: null };
+      error = result.error;
+    } else {
+      // Use regular signup (may hit email rate limits)
+      const result = await supabase.auth.signUp({
+        email,
+        password,
+      });
+      data = result.data;
+      error = result.error;
+    }
+    
+    if (error) {
+      // Provide helpful error message for rate limits
+      if (error.message.includes('rate limit')) {
+        return res.status(429).json({ 
+          error: 'Email rate limit exceeded. Please wait a few minutes or disable email confirmations in Supabase settings. See FIX_EMAIL_RATE_LIMIT.md for details.' 
+        });
+      }
+      return res.status(400).json({ error: error.message });
+    }
+    
+    // Create user record in database
+    if (data.user) {
+      const { error: dbError } = await supabase
+        .from('users')
+        .insert({
+          id: data.user.id,
+          username: username,
+          email: email
+        });
+      
+      if (dbError) {
+        console.error('Error creating user record:', dbError);
+        // Try to delete the auth user if database insert fails
+        // Note: Supabase doesn't allow deleting users via API, but we'll log the error
+        return res.status(500).json({ error: 'Failed to create user profile' });
+      }
+      
+      // Initialize wallet for new user
+      await initWalletForUser(data.user.id);
+      
+      // If using admin API, we need to create a session by signing in
+      let session = data.session;
+      if (!session && supabaseAdmin) {
+        // Sign in to get a session token
+        const signInResult = await supabase.auth.signInWithPassword({
+          email,
+          password,
+        });
+        session = signInResult.data?.session;
+      }
+      
+      // Set session cookie if available
+      if (session?.access_token) {
+        res.cookie('supabase_auth_token', session.access_token, {
+          httpOnly: true,
+          secure: process.env.NODE_ENV === 'production',
+          sameSite: 'lax',
+          maxAge: 60 * 60 * 24 * 7 * 1000 // 7 days
+        });
+      }
+      
+      // Fetch complete user data
+      const userData = await getUserData(data.user.id);
+      
+      res.json({ 
+        user: {
+          ...data.user,
+          username: userData?.username || username
+        },
+        session: session 
+      });
+    } else {
+      return res.status(500).json({ error: 'Failed to create user' });
+    }
+  } catch (error) {
+    console.error('Signup error:', error);
+    res.status(500).json({ error: 'Signup failed' });
+  }
+});
+
+app.post('/api/auth/login', async (req, res) => {
+  if (!supabase) {
+    return res.status(503).json({ error: 'Supabase not configured' });
+  }
+  
+  const { email, password } = req.body;
+  
+  if (!email || !password) {
+    return res.status(400).json({ error: 'Email and password required' });
+  }
+  
+  try {
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email,
+      password,
+    });
+    
+    if (error) {
+      return res.status(401).json({ error: error.message });
+    }
+    
+    // Initialize wallet for user
+    if (data.user) {
+      await initWalletForUser(data.user.id);
+    }
+    
+    res.cookie('supabase_auth_token', data.session?.access_token, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      maxAge: 60 * 60 * 24 * 7 * 1000 // 7 days
+    });
+    
+    // Fetch complete user data including username
+    const userData = await getUserData(data.user.id);
+    
+    res.json({ 
+      user: {
+        ...data.user,
+        username: userData?.username || null
+      },
+      session: data.session 
+    });
+  } catch (error) {
+    console.error('Login error:', error);
+    res.status(500).json({ error: 'Login failed' });
+  }
+});
+
+app.post('/api/auth/logout', async (req, res) => {
+  res.clearCookie('supabase_auth_token');
+  res.json({ message: 'Logged out successfully' });
+});
+
+app.get('/api/auth/session', authenticateUser, async (req, res) => {
+  const userData = await getUserData(req.userId);
+  
+  // Handle case where Supabase is not configured (backward compatibility)
+  if (!supabase || !req.user) {
+    return res.json({ 
+      user: {
+        id: req.userId,
+        username: null
+      }
+    });
+  }
+  
+  res.json({ 
+    user: {
+      ...req.user,
+      username: userData?.username || null
+    }
+  });
+});
+
+// Chat endpoint
+app.post('/api/chat', authenticateUser, async (req, res) => {
+  const { message } = req.body;
+  const userId = req.userId;
+  const walletData = getUserWallet(userId);
+  
+  if (!walletData || !walletData.wallet) {
     return res.json({ response: 'Wallet not initialized. Please wait and try again.' });
   }
   
-  const balance = await getBalance();
+  const { wallet, walletAddress, tipJarContract, tipJarAddress } = walletData;
+  const balance = await getBalance(walletAddress);
   const contractStatus = tipJarContract ? `TipJar contract deployed at: ${tipJarAddress}` : 'TipJar contract not deployed yet';
   
   const systemPrompt = `You are an AI crypto wallet assistant. You help users manage their Base Sepolia testnet wallet AND interact with the TipJar smart contract.
@@ -301,7 +624,7 @@ Highlight when you're interacting with the smart contract - that's a key feature
       
       for (const toolCall of assistantMessage.tool_calls) {
         const args = JSON.parse(toolCall.function.arguments || '{}');
-        const result = await executeTool(toolCall.function.name, args);
+        const result = await executeTool(toolCall.function.name, args, walletData);
         
         messages.push({
           role: 'tool',
@@ -330,46 +653,47 @@ Highlight when you're interacting with the smart contract - that's a key feature
 });
 
 // Get wallet info endpoint
-app.get('/api/wallet', async (req, res) => {
-  if (!wallet) {
+app.get('/api/wallet', authenticateUser, async (req, res) => {
+  const userId = req.userId;
+  const walletData = getUserWallet(userId);
+  
+  if (!walletData || !walletData.wallet) {
     return res.json({ initialized: false });
   }
   
   try {
-    const balance = await getBalance();
+    const balance = await getBalance(walletData.walletAddress);
     res.json({
       initialized: true,
-      address: walletAddress,
+      address: walletData.walletAddress,
       balance: balance,
       network: 'Base Sepolia (Testnet)',
-      contract: tipJarAddress || null
+      contract: walletData.tipJarAddress || null
     });
   } catch (error) {
-    res.json({ initialized: true, address: walletAddress, balance: '0', error: error.message });
+    res.json({ initialized: true, address: walletData.walletAddress, balance: '0', error: error.message });
   }
 });
 
 // Health check
 app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', wallet: !!wallet, contract: !!tipJarContract });
+  res.json({ 
+    status: 'ok', 
+    supabase: !!supabase,
+    wallets: userWallets.size 
+  });
 });
 
 // Start server
 const PORT = 3000;
 
-initWallet().then((success) => {
-  if (success) {
-    app.listen(PORT, () => {
-      console.log(`\nAI Wallet Agent running at http://localhost:${PORT}`);
-      console.log(`Wallet: ${walletAddress}`);
-      console.log(`Network: Base Sepolia (Testnet)`);
-      if (tipJarContract) {
-        console.log(`TipJar Contract: ${tipJarAddress}`);
-      }
-      console.log(`\nGet free testnet ETH at: https://portal.cdp.coinbase.com/products/faucet\n`);
-    });
+app.listen(PORT, () => {
+  console.log(`\nAI Wallet Agent running at http://localhost:${PORT}`);
+  console.log(`Network: Base Sepolia (Testnet)`);
+  if (supabase) {
+    console.log(`Supabase authentication: Enabled`);
   } else {
-    console.error('Failed to initialize wallet.');
-    process.exit(1);
+    console.log(`Supabase authentication: Disabled (credentials not configured)`);
   }
+  console.log(`\nGet free testnet ETH at: https://portal.cdp.coinbase.com/products/faucet\n`);
 });

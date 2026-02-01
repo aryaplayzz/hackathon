@@ -255,10 +255,143 @@
     
     .status.online { color: #00ff88; }
     .status.offline { color: #ff4444; }
+    
+    .auth-modal {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: rgba(0, 0, 0, 0.8);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 1000;
+    }
+    
+    .auth-card {
+      background: rgba(26, 26, 46, 0.95);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 16px;
+      padding: 40px;
+      max-width: 400px;
+      width: 90%;
+      backdrop-filter: blur(10px);
+    }
+    
+    .auth-card h2 {
+      margin-bottom: 20px;
+      text-align: center;
+      color: #00d4ff;
+    }
+    
+    .auth-form {
+      display: flex;
+      flex-direction: column;
+      gap: 15px;
+    }
+    
+    .auth-form input {
+      padding: 12px 16px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.05);
+      color: #fff;
+      font-size: 1rem;
+      outline: none;
+    }
+    
+    .auth-form input:focus {
+      border-color: #00d4ff;
+      background: rgba(255, 255, 255, 0.08);
+    }
+    
+    .auth-form button {
+      padding: 12px;
+      margin-top: 10px;
+    }
+    
+    .auth-toggle {
+      text-align: center;
+      margin-top: 15px;
+      color: #888;
+      font-size: 0.9rem;
+    }
+    
+    .auth-toggle a {
+      color: #00d4ff;
+      cursor: pointer;
+      text-decoration: none;
+    }
+    
+    .auth-toggle a:hover {
+      text-decoration: underline;
+    }
+    
+    .error-message {
+      color: #ff4444;
+      font-size: 0.85rem;
+      margin-top: -10px;
+    }
+    
+    .user-info {
+      position: absolute;
+      top: 20px;
+      right: 20px;
+      display: flex;
+      align-items: center;
+      gap: 15px;
+    }
+    
+    .user-email {
+      color: #888;
+      font-size: 0.9rem;
+    }
+    
+    .logout-btn {
+      padding: 8px 16px;
+      font-size: 0.85rem;
+      background: rgba(255, 68, 68, 0.2);
+      border: 1px solid rgba(255, 68, 68, 0.3);
+    }
+    
+    .logout-btn:hover {
+      background: rgba(255, 68, 68, 0.3);
+    }
+    
+    .hidden {
+      display: none !important;
+    }
   </style>
 </head>
 <body>
-  <div class="container">
+  <!-- Authentication Modal -->
+  <div id="authModal" class="auth-modal">
+    <div class="auth-card">
+      <h2 id="authTitle">Sign In</h2>
+      <form id="authForm" class="auth-form" onsubmit="handleAuth(event)">
+        <input type="text" id="username" placeholder="Username" class="hidden" required>
+        <input type="email" id="email" placeholder="Email" required>
+        <input type="password" id="password" placeholder="Password" required>
+        <div id="errorMessage" class="error-message"></div>
+        <button type="submit" id="authSubmit">Sign In</button>
+      </form>
+      <div class="auth-toggle">
+        <span id="authToggleText">Don't have an account? </span>
+        <a id="authToggleLink" onclick="toggleAuthMode()">Sign Up</a>
+      </div>
+    </div>
+  </div>
+  
+  <div class="container" id="mainApp">
+    <div class="user-info">
+      <span class="user-email" id="userInfo">
+        <span id="userUsername"></span>
+        <span id="userEmail" style="margin-left: 10px; color: #666;"></span>
+      </span>
+      <button class="logout-btn" onclick="logout()">Logout</button>
+    </div>
+    
     <header>
       <h1>AI Wallet Agent</h1>
       <p class="subtitle">Your intelligent crypto assistant powered by AI</p>
@@ -309,9 +442,145 @@
   </div>
 
   <script>
+    let isSignUp = false;
+    let currentUser = null;
+    
+    // Check authentication status on load
+    async function checkAuth() {
+      try {
+        // First check if Supabase is configured
+        const healthRes = await fetch('/api/health');
+        const health = await healthRes.json();
+        
+        if (!health.supabase) {
+          // Supabase not configured, show app directly (backward compatibility)
+          showApp();
+          return;
+        }
+        
+        // Supabase is configured, check session
+        const res = await fetch('/api/auth/session');
+        if (res.ok) {
+          const data = await res.json();
+          currentUser = data.user;
+          showApp();
+        } else {
+          showAuth();
+        }
+      } catch (error) {
+        console.error('Auth check error:', error);
+        // On error, try to show app (graceful degradation)
+        showApp();
+      }
+    }
+    
+    function showAuth() {
+      document.getElementById('authModal').classList.remove('hidden');
+      document.getElementById('mainApp').classList.add('hidden');
+    }
+    
+    function showApp() {
+      document.getElementById('authModal').classList.add('hidden');
+      document.getElementById('mainApp').classList.remove('hidden');
+      if (currentUser) {
+        if (currentUser.username) {
+          document.getElementById('userUsername').textContent = `@${currentUser.username}`;
+          document.getElementById('userEmail').textContent = `(${currentUser.email})`;
+        } else {
+          document.getElementById('userUsername').textContent = '';
+          document.getElementById('userEmail').textContent = currentUser.email;
+        }
+      }
+      loadWalletInfo();
+    }
+    
+    function toggleAuthMode() {
+      isSignUp = !isSignUp;
+      const title = document.getElementById('authTitle');
+      const submit = document.getElementById('authSubmit');
+      const toggleText = document.getElementById('authToggleText');
+      const toggleLink = document.getElementById('authToggleLink');
+      const usernameField = document.getElementById('username');
+      
+      if (isSignUp) {
+        title.textContent = 'Sign Up';
+        submit.textContent = 'Sign Up';
+        toggleText.textContent = 'Already have an account? ';
+        toggleLink.textContent = 'Sign In';
+        usernameField.classList.remove('hidden');
+        usernameField.required = true;
+      } else {
+        title.textContent = 'Sign In';
+        submit.textContent = 'Sign In';
+        toggleText.textContent = "Don't have an account? ";
+        toggleLink.textContent = 'Sign Up';
+        usernameField.classList.add('hidden');
+        usernameField.required = false;
+        usernameField.value = '';
+      }
+      document.getElementById('errorMessage').textContent = '';
+    }
+    
+    async function handleAuth(event) {
+      event.preventDefault();
+      const email = document.getElementById('email').value;
+      const password = document.getElementById('password').value;
+      const username = document.getElementById('username').value;
+      const errorMsg = document.getElementById('errorMessage');
+      const submitBtn = document.getElementById('authSubmit');
+      
+      errorMsg.textContent = '';
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Loading...';
+      
+      try {
+        const endpoint = isSignUp ? '/api/auth/signup' : '/api/auth/login';
+        const body = isSignUp 
+          ? { email, password, username }
+          : { email, password };
+          
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        });
+        
+        const data = await res.json();
+        
+        if (res.ok) {
+          currentUser = data.user;
+          showApp();
+        } else {
+          errorMsg.textContent = data.error || 'Authentication failed';
+        }
+      } catch (error) {
+        errorMsg.textContent = 'Network error. Please try again.';
+      }
+      
+      submitBtn.disabled = false;
+      submitBtn.textContent = isSignUp ? 'Sign Up' : 'Sign In';
+    }
+    
+    async function logout() {
+      try {
+        await fetch('/api/auth/logout', { method: 'POST' });
+        currentUser = null;
+        showAuth();
+        document.getElementById('email').value = '';
+        document.getElementById('password').value = '';
+        document.getElementById('username').value = '';
+      } catch (error) {
+        console.error('Logout error:', error);
+      }
+    }
+    
     async function loadWalletInfo() {
       try {
         const res = await fetch('/api/wallet');
+        if (res.status === 401) {
+          showAuth();
+          return;
+        }
         const data = await res.json();
         
         if (data.initialized) {
@@ -381,6 +650,12 @@
           body: JSON.stringify({ message })
         });
         
+        if (res.status === 401) {
+          showAuth();
+          removeLoading();
+          return;
+        }
+        
         const data = await res.json();
         removeLoading();
         addMessage(data.response, false);
@@ -408,8 +683,12 @@
     }
     
     // Initialize
-    loadWalletInfo();
-    setInterval(loadWalletInfo, 10000); // Refresh every 10s
+    checkAuth();
+    setInterval(() => {
+      if (currentUser) {
+        loadWalletInfo();
+      }
+    }, 10000); // Refresh every 10s
   </script>
 </body>
 </html>

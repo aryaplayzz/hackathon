@@ -7,13 +7,16 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "deploy": "node deploy.js"
+    "deploy": "node deploy.js",
+    "create-test-user": "node create-test-user.js"
   },
   "dependencies": {
     "ethers": "^6.13.0",
     "express": "^4.21.0",
     "groq-sdk": "^0.8.0",
     "dotenv": "^16.4.5",
-    "solc": "^0.8.28"
+    "solc": "^0.8.28",
+    "@supabase/supabase-js": "^2.39.0",
+    "cookie-parser": "^1.4.6"
   }
 }

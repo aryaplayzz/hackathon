@@ -95,7 +95,23 @@ hackathon/
 3. **Create `.env` file**
    ```
    GROQ_API_KEY=your_groq_api_key_here
+   SUPABASE_URL=your_supabase_project_url
+   SUPABASE_ANON_KEY=your_supabase_anon_key
    ```
+   
+   **Getting Supabase credentials:**
+   - Go to https://supabase.com and create a free account
+   - Create a new project
+   - Go to Project Settings > API
+   - Copy the "Project URL" (SUPABASE_URL)
+   - Copy the "anon public" key (SUPABASE_ANON_KEY)
+   
+   **Setting up the database:**
+   - See `SUPABASE_SETUP.md` for detailed instructions
+   - Run the SQL migration file in Supabase SQL Editor: `supabase/migrations/001_create_users_table.sql`
+   - This creates the `users` table to store usernames, emails, and link to auth users
+   
+   **Note:** If you don't configure Supabase credentials, the app will still work but without authentication (backward compatible).
 
 4. **Start the server**
    ```bash
@@ -234,6 +250,8 @@ The AI autonomously decides which tool to use based on the user's natural langua
 | Variable | Description | Required |
 |----------|-------------|----------|
 | `GROQ_API_KEY` | Groq API key for Llama 3.3 | Yes |
+| `SUPABASE_URL` | Supabase project URL | No (optional) |
+| `SUPABASE_ANON_KEY` | Supabase anonymous/public key | No (optional) |
 
 ---
 
